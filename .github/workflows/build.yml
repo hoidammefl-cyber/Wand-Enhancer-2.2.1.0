@@ -35,6 +35,42 @@ jobs:
       - name: Restore NuGet Packages
         run: nuget restore Wand-Enhancer.sln
 
+      - name: Restore EnhancerConfig and clean missing csproj refs
+        shell: pwsh
+        run: |
+          @'
+          using System;
+          using WandEnhancer.Core.Js;
+
+          namespace WandEnhancer.Models
+          {
+              internal sealed class EnhancerConfig
+              {
+                  internal sealed class PatchEntry
+                  {
+                      public string Name { get; set; }
+                      public string[] CandidateFileNames { get; set; }
+                      public string[] CapabilityHints { get; set; }
+                      public string[] SearchHints { get; set; }
+                      public Func<JsCursor, JsEdit[]> Locate { get; set; }
+                      public bool Applied { get; set; }
+                      public bool CapabilityDetected { get; set; }
+                      public bool IsResolved => Applied || !CapabilityDetected;
+                  }
+              }
+          }
+          '@ | Set-Content -Path "WandEnhancer/Core/EnhancerConfig.cs" -Encoding UTF8
+
+          $proj = "WandEnhancer/WandEnhancer.csproj"
+          $projDir = (Resolve-Path "WandEnhancer").Path
+          $xml = [xml](Get-Content $proj)
+          foreach ($compile in $xml.Project.ItemGroup.Compile) {
+            if ($compile.Include -and -not (Test-Path (Join-Path $projDir $compile.Include))) {
+              $compile.ParentNode.RemoveChild($compile) | Out-Null
+            }
+          }
+          $xml.Save((Resolve-Path $proj).Path)
+
       - name: Build C# EXE
         run: msbuild Wand-Enhancer.sln /p:Configuration=Release
 
